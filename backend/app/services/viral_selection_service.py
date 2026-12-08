@@ -3,7 +3,8 @@
 Instead of running the vision model on every scene (hundreds of Ollama
 calls for a 30-minute video), the pipeline:
 
-1. shortlists candidates with cheap signals (dialogue, emotion, pace),
+1. shortlists the moments the AI found in the transcript, a few of each
+   feeling, then rule-based ones (dialogue, emotion words, pace),
 2. runs vision only on a few evenly spaced frames of each shortlisted
    candidate (`analyze_shortlist_frames`),
 3. lets the AI evaluate the shortlist, then
@@ -11,6 +12,7 @@ calls for a 30-minute video), the pipeline:
 """
 
 import json
+from itertools import zip_longest
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -33,6 +35,28 @@ def pick_evenly_spaced(items: list, count: int) -> list:
         return [items[len(items) // 2]]
     step = (len(items) - 1) / (count - 1)
     return [items[round(i * step)] for i in range(count)]
+
+
+def mix_feelings(candidates: list[dict], count: int) -> list[dict]:
+    """Take the best of each feeling in turn, then candidates without one.
+
+    `candidates` must be sorted best first.
+    """
+    by_feeling: dict[str, list[dict]] = {}
+    others = []
+    for candidate in candidates:
+        if candidate["feeling"]:
+            by_feeling.setdefault(candidate["feeling"], []).append(candidate)
+        else:
+            others.append(candidate)
+
+    mixed = [
+        candidate
+        for turn in zip_longest(*by_feeling.values())
+        for candidate in turn
+        if candidate is not None
+    ]
+    return (mixed + others)[:count]
 
 
 def _candidate_scene_ids(candidate: MomentCandidate) -> list[int]:
@@ -173,15 +197,26 @@ def shortlist_candidates(
     video_duration: float | None,
     shortlist_size: int,
 ) -> dict:
-    """Best distinct candidates by current score, no timeline spreading."""
-    return rank_video_moments(
+    """Distinct candidates worth a closer look: a mix of feelings, then the rest.
+
+    Without the mix, tense moments score highest and crowd out funny ones.
+    """
+    candidate_count = db.query(MomentCandidate).filter(
+        MomentCandidate.video_id == video_id
+    ).count()
+    result = rank_video_moments(
         db=db,
         video_id=video_id,
-        max_results=max(shortlist_size, 1),
+        max_results=max(candidate_count, 1),
         video_duration=video_duration,
         temporal_buckets=1,
         minimum_score=0.0,
     )
+    result["selected_candidates"] = mix_feelings(
+        result["selected_candidates"], max(shortlist_size, 1)
+    )
+    result["selected_count"] = len(result["selected_candidates"])
+    return result
 
 
 def select_viral_moments(

@@ -10,6 +10,7 @@ from backend.app.services.moment_discovery_service import discover_video_moments
 from backend.app.services.moment_evaluation_service import evaluate_moment_candidates_batch
 from backend.app.services.pipeline.progress import PipelineRun
 from backend.app.services.scene_batch_service import process_scene_batch
+from backend.app.services.story_moment_service import find_story_moments
 from backend.app.services.viral_selection_service import (
     analyze_shortlist_frames,
     refresh_candidate_visual_evidence,
@@ -72,20 +73,34 @@ def _analyze_remaining_scenes(
 def discover(run: PipelineRun):
     run.start("moment_discovery", 34)
     result = discover_video_moments(run.db, run.video.id)
-    run.finish("completed", 38, {
-        key: result[key]
-        for key in (
-            "candidates_created",
-            "candidates_skipped_as_duplicates",
-            "total_windows_generated",
-        )
+    story = find_story_moments(
+        run.db,
+        run.video.id,
+        on_progress=lambda done, total: run.update(
+            34 + int(4 * done / total),
+            {"transcript_parts_read": done, "transcript_parts": total},
+        ),
+    )
+    failed = story["failed_parts"]
+    run.finish("completed_with_warnings" if failed else "completed", 38, {
+        **{
+            key: result[key]
+            for key in (
+                "candidates_created",
+                "candidates_skipped_as_duplicates",
+                "total_windows_generated",
+            )
+        },
+        "story_moments": story,
     })
-    if result["candidates_created"] == 0:
+    if failed:
+        run.warn(f"The AI could not read {failed} of {story['parts']} transcript parts.")
+    if result["candidates_created"] == 0 and story["found"] == 0:
         run.warn("No new moment candidates were created.")
 
 
 def shortlist(run: PipelineRun):
-    """Pick the strongest distinct candidates using signals that need no AI."""
+    """Pick the strongest distinct candidates before the slower AI checks."""
     run.start("preliminary_ranking", 40)
     result = shortlist_candidates(
         db=run.db,

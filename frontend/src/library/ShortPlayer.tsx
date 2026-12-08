@@ -94,6 +94,7 @@ export function ShortPlayer({
 
           {moment ? (
             <div className="lib-player-facts">
+              {moment.feeling ? <span className="lib-feeling">{moment.feeling}</span> : null}
               {moment.viral_score != null ? (
                 <span>Viral score <b>{Math.round(moment.viral_score)}</b></span>
               ) : null}

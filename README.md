@@ -9,6 +9,7 @@ Paste a link, and the app transcribes the video, finds promising moments, scores
 ## Features
 
 - **Link to Shorts in one step.** Import a video from the dashboard and the whole pipeline runs in the background with live progress.
+- **Finds moments by feeling.** The local model reads the whole transcript for funny, tense, surprising, emotional and satisfying moments, and keeps the build-up and the payoff together.
 - **Selective by design.** At most five Shorts per video, best first, with overlapping moments removed.
 - **Explained picks.** The AI scores hook, humor, storytelling, visual interest, completeness and dialogue, and says why.
 - **Simple library.** Search your originals, open one to see its Shorts, then play or download them.
@@ -21,8 +22,8 @@ Paste a link, and the app transcribes the video, finds promising moments, scores
 ```mermaid
 flowchart LR
     A[Import video] --> B[Transcribe and detect scenes]
-    B --> C[Generate candidate moments]
-    C --> D[Shortlist 10 with fast rules]
+    B --> C[Language model reads the transcript for moments]
+    C --> D[Shortlist 10 across different feelings]
     D --> E[Vision model checks up to 4 frames each]
     E --> F[Language model scores each moment]
     F --> G[Keep up to 5]
@@ -30,11 +31,13 @@ flowchart LR
     I --> H[Render 9:16 Shorts]
 ```
 
-Running a vision model on every scene is slow, so cheap rules (dialogue, emotion words, editing pace, length) narrow the field first. The AI then looks closely only at the shortlist.
+The model reads the transcript three minutes at a time and points at the lines where a moment starts, peaks and ends. Code then sets the clip length to 20–50 seconds and removes overlaps, because a small model is better at spotting moments than at timing them. The shortlist takes the best of each feeling in turn.
+
+Running a vision model on every scene is slow, so it only looks at the shortlist. Rule-based candidates (dialogue, emotion words, editing pace, length) fill any free places, which also covers videos with little speech.
 
 In one real run, a 30-minute video with 490 scenes produced 632 candidate moments. The shortlist needed 39 frames instead of all 490 scenes, and the run took about 7 minutes on a MacBook Air. That time excludes download, transcription and scene detection, and 12 of the 39 frames had already been analyzed.
 
-The final ranking blends the AI's score with the rule-based score, and a moment needs 60 out of 100 to pass. If none pass, only the single best moment is rendered. The viral score shown in the app is the AI's own score, so it can be below 60 for a selected clip. It is an estimate, not a prediction of views.
+The final ranking blends two scores, one from finding the moment and one from the closer check, and a moment needs 60 out of 100 to pass. If none pass, only the single best moment is rendered. The viral score shown in the app is from the closer check alone, so it can be below 60 for a selected clip. It is an estimate, not a prediction of views.
 
 ## Technology
 
@@ -128,7 +131,7 @@ Videos and clips are stored in `media/`, and the database in `backend/data/`. Bo
 ## Known limitations
 
 - **Transcript quality limits the picks.** Noisy or overlapping speech is still sometimes misheard, and the AI then scores those moments low.
-- **Emotion detection is basic.** Humor is scored by the AI from text and still frames. Other emotions are matched by keyword in the shortlist. Tone of voice and laughter are not analyzed.
+- **Feelings come from words only.** Tone of voice, laughter and faces are not analyzed, so moments that depend on them can be missed.
 - **Scores are not validated** against real audience data.
 - **No subtitles or clip trimming** yet.
 - **One local user.** There are no accounts, and jobs run inside the web server.
@@ -136,7 +139,7 @@ Videos and clips are stored in `media/`, and the database in `backend/data/`. Bo
 ## Roadmap
 
 1. **Better understanding:** more accurate transcripts, and a hand-labeled set of clips to measure whether changes improve the picks.
-2. **Emotion-aware discovery:** find funny, heartwarming, surprising, tense and inspiring moments from speech, tone of voice, laughter and facial reactions, and let creators filter by feeling.
+2. **Deeper emotion detection:** add tone of voice, laughter and facial reactions, and let creators filter by feeling.
 3. **Creator tools:** subtitles, trimming, narration and direct publishing to YouTube.
 4. **Learning from results:** use a creator's own retention and view data to improve ranking.
 5. **Hosted service:** accounts, PostgreSQL, object storage, a job queue with separate GPU workers, monitoring, and rights and abuse controls.

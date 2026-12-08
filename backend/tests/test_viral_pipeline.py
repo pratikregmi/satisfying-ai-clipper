@@ -15,6 +15,7 @@ from backend.app.models.pipeline_job import PipelineJob
 from backend.app.models.scene_analysis import SceneAnalysis
 from backend.app.models.video import Video
 from backend.app.integrations import ollama
+from backend.app.prompts import load_prompt
 from backend.app.services import (
     scene_batch_service,
     video_storage_service,
@@ -23,6 +24,7 @@ from backend.app.services.clip_metadata_service import ensure_clip_metadata, you
 from backend.app.services.moment_scoring import calculate_pace_score
 from backend.app.services.pipeline import output, preparation, progress, runner
 from backend.app.services.viral_selection_service import (
+    mix_feelings,
     pick_evenly_spaced,
     select_viral_moments,
 )
@@ -36,6 +38,13 @@ def test_pick_evenly_spaced():
     assert pick_evenly_spaced(items, 1) == [5]
     assert pick_evenly_spaced([1, 2], 4) == [1, 2]
     assert pick_evenly_spaced(items, 0) == []
+
+
+def test_shortlist_mixes_feelings_before_rule_based_moments():
+    ranked = [{"id": i, "feeling": f} for i, f in enumerate(
+        ["tense", "tense", None, "tense", "funny", "emotional", "funny"])]
+    assert [c["id"] for c in mix_feelings(ranked, 10)] == [0, 4, 5, 1, 6, 3, 2]
+    assert [c["id"] for c in mix_feelings(ranked, 2)] == [0, 4]
 
 
 def test_pace_score_rewards_fast_cutting():
@@ -177,6 +186,8 @@ def test_pipeline_makes_few_shorts_and_limited_vision_calls(db, tmp_path, monkey
                 "title": "She said <what>? " + "very long " * 12,
                 "description": "A short story.",
                 "hashtags": ["#ChaosReel", "Shorts", "Story"]})
+        if prompt.startswith(load_prompt("find_moments")):
+            return FakeOllamaResponse({"moments": []})
         n = next(evaluations)
         score = 92 - n * 3  # descending quality
         return FakeOllamaResponse({

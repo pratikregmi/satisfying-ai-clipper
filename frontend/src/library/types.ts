@@ -24,6 +24,8 @@ export type ClipMoment = {
   duration: number;
   viral_score: number | null;
   hook_score: number | null;
+  /** funny, tense, surprising, emotional or satisfying; null for older Shorts. */
+  feeling: string | null;
   explanation: string | null;
 };
 

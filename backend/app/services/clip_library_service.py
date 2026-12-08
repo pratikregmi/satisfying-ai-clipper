@@ -27,7 +27,10 @@ def _moment_to_dict(candidate: MomentCandidate) -> dict:
         evidence = json.loads(candidate.evidence or "{}")
     except (json.JSONDecodeError, TypeError):
         evidence = {}
-    ai = evidence.get("ai_evaluation", {}) if isinstance(evidence, dict) else {}
+    if not isinstance(evidence, dict):
+        evidence = {}
+    ai = evidence.get("ai_evaluation", {})
+    story = evidence.get("story") or {}
 
     return {
         "title": candidate.title,
@@ -36,7 +39,8 @@ def _moment_to_dict(candidate: MomentCandidate) -> dict:
         "duration": candidate.duration,
         "viral_score": candidate.overall_score,
         "hook_score": ai.get("hook_score") if isinstance(ai, dict) else None,
-        "explanation": candidate.explanation,
+        "feeling": story.get("feeling"),
+        "explanation": story.get("reason") or candidate.explanation,
     }
 
 

@@ -24,7 +24,7 @@ const PIPELINE_STAGES = [
   {
     key: "moment_discovery",
     label: "Finding possible moments",
-    description: "Spotting moments with speech, emotion and fast action.",
+    description: "AI reads the transcript for funny, tense, surprising, emotional and satisfying moments.",
   },
   {
     key: "preliminary_ranking",

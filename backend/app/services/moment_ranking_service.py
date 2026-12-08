@@ -123,6 +123,14 @@ def rank_video_moments(
             else {}
         )
 
+        # A model that read the dialogue judges it better than keyword counts.
+        story = evidence.get("story") if isinstance(evidence, dict) else None
+        if isinstance(story, dict) and story.get("score") is not None:
+            preliminary_score = round(float(story["score"]), 2)
+            feeling = story.get("feeling")
+        else:
+            feeling = None
+
         ai_overall = candidate.overall_score
 
         if ai_overall is None:
@@ -184,6 +192,7 @@ def rank_video_moments(
 
         scored_candidates.append({
             "candidate": candidate,
+            "feeling": feeling,
             "dialogue_score": dialogue_score,
             "visual_score": visual_score,
             "emotion_score": emotion_score,
@@ -278,6 +287,7 @@ def rank_video_moments(
             {
                 "id": item["candidate"].id,
                 "title": item["candidate"].title,
+                "feeling": item["feeling"],
                 "start_time": item["candidate"].start_time,
                 "end_time": item["candidate"].end_time,
                 "duration": item["candidate"].duration,

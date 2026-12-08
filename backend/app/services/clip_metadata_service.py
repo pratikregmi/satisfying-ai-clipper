@@ -8,6 +8,18 @@ from backend.app.core.config import settings
 from backend.app.integrations.ollama import chat_json
 from backend.app.models.clip_metadata import ClipMetadata
 from backend.app.models.moment_candidate import MomentCandidate
+from backend.app.models.video import Video
+from backend.app.prompts import load_prompt
+
+# YouTube's limit for a title.
+MAX_TITLE_LENGTH = 100
+GENERATION_ATTEMPTS = 2
+
+SWEAR_WORDS = re.compile(
+    r"\b((?:the\s+)?\w*fuck\w*|\w*shit\w*|bitch\w*|ass|asshole\w*|cunt\w*|dick|dicks|dickhead\w*|"
+    r"wank\w*|nigg\w*|fag\w*|whore\w*|slut\w*)\b",
+    re.IGNORECASE,
+)
 
 
 def _parse_list(value) -> list:
@@ -21,6 +33,13 @@ def _parse_list(value) -> list:
         return [str(item) for item in value if item]
 
     return []
+
+
+def _without_swearing(transcript: str) -> str:
+    """Drop lines with swear words, so the model can't quote them in a title."""
+    return "\n".join(
+        line for line in transcript.splitlines() if not SWEAR_WORDS.search(line)
+    )
 
 
 def _prepare_metadata_evidence(candidate: MomentCandidate) -> dict:
@@ -59,12 +78,10 @@ def _prepare_metadata_evidence(candidate: MomentCandidate) -> dict:
 
     return {
         "candidate_id": candidate.id,
-        "candidate_title": candidate.title,
-        "candidate_summary": candidate.summary,
         "start_time": candidate.start_time,
         "end_time": candidate.end_time,
         "duration": candidate.duration,
-        "transcript": (candidate.transcript_excerpt or "")[:3500],
+        "transcript": _without_swearing(candidate.transcript_excerpt or "")[:3500],
         "visual_scenes": compact_scenes,
     }
 
@@ -98,6 +115,25 @@ def metadata_to_dict(metadata: ClipMetadata) -> dict:
     }
 
 
+def youtube_fields(metadata: ClipMetadata) -> dict:
+    """Title and description exactly as they go into YouTube's upload form."""
+    details = metadata_to_dict(metadata)
+    hashtags = " ".join(f"#{tag}" for tag in details["hashtags"])
+    return {
+        "title": details["title"],
+        "description": f"{details['description']}\n\n{hashtags}".strip(),
+    }
+
+
+def _clean_text(text: str, max_length: int | None = None) -> str:
+    # YouTube rejects angle brackets in titles and descriptions.
+    text = SWEAR_WORDS.sub("", re.sub(r"[<>]", "", text))
+    text = re.sub(r"\s+", " ", text).strip()
+    if max_length and len(text) > max_length:
+        text = text[:max_length].rsplit(" ", 1)[0]
+    return text
+
+
 def _validate_metadata(data: dict) -> dict:
     if not isinstance(data, dict):
         raise ValueError("AI metadata response must be a JSON object.")
@@ -108,9 +144,6 @@ def _validate_metadata(data: dict) -> dict:
 
     if not isinstance(title, str) or not title.strip():
         raise ValueError("AI response must contain a non-empty title.")
-
-    if len(title.strip()) > 255:
-        raise ValueError("Generated title exceeds 255 characters.")
 
     if not isinstance(description, str) or not description.strip():
         raise ValueError("AI response must contain a non-empty description.")
@@ -135,10 +168,20 @@ def _validate_metadata(data: dict) -> dict:
         raise ValueError("AI must generate between 3 and 8 valid hashtags.")
 
     return {
-        "title": title.strip(),
-        "description": description.strip(),
+        "title": _clean_text(title, MAX_TITLE_LENGTH),
+        "description": _clean_text(description),
         "hashtags": cleaned_hashtags,
     }
+
+
+def _write_metadata(prompt: str) -> dict:
+    """Ask the model, and ask again if the reply breaks a rule."""
+    for attempt in range(1, GENERATION_ATTEMPTS + 1):
+        try:
+            return _validate_metadata(chat_json(prompt, temperature=0.4))
+        except ValueError:
+            if attempt == GENERATION_ATTEMPTS:
+                raise
 
 
 def generate_clip_metadata(
@@ -175,42 +218,12 @@ def generate_clip_metadata(
     db.refresh(metadata)
 
     evidence = _prepare_metadata_evidence(candidate)
+    evidence["source_video_name"] = db.get(Video, video_id).source_name
 
-    prompt = """
-You are the YouTube Shorts metadata writer for ChaosReel,
-a channel featuring funny and entertaining gaming, podcast,
-livestream, and other video moments.
-
-Create metadata for THIS SPECIFIC clip using only the supplied evidence.
-
-Rules:
-- Write a catchy, natural, curiosity-building title.
-- Keep the title accurate and ideally under 90 characters.
-- Explain what actually happens in this moment in the description.
-- Make the description engaging, readable, and suitable for YouTube Shorts.
-- Generate 3 to 8 relevant hashtags.
-- Include #ChaosReel among the hashtags.
-- Use other hashtags based on the actual clip content.
-- Never invent a game, person, quote, event, reaction, or outcome.
-- Do not claim something happened unless supported by the transcript
-  or visual evidence.
-- If evidence is uncertain, use neutral wording.
-- Avoid generic descriptions that could apply to any clip.
-- Do not include a separate title or hashtag section inside the description.
-- Return valid JSON only.
-
-Return exactly this structure:
-{
-  "title": "Catchy clip-specific title",
-  "description": "A concise explanation of this actual moment.",
-  "hashtags": ["ChaosReel", "RelevantTopic", "YouTubeShorts"]
-}
-
-Clip evidence:
-""" + json.dumps(evidence, ensure_ascii=False)
+    prompt = load_prompt("shorts_metadata") + json.dumps(evidence, ensure_ascii=False)
 
     try:
-        generated = _validate_metadata(chat_json(prompt, temperature=0.4))
+        generated = _write_metadata(prompt)
 
         metadata.title = generated["title"]
         metadata.description = generated["description"]
@@ -254,3 +267,16 @@ Clip evidence:
     db.refresh(metadata)
 
     return metadata_to_dict(metadata)
+
+
+def ensure_clip_metadata(db: Session, video_id: int, candidate_id: int) -> dict:
+    """Like generate_clip_metadata, but keeps details that already exist."""
+    existing = db.scalar(
+        select(ClipMetadata).where(
+            ClipMetadata.candidate_id == candidate_id,
+            ClipMetadata.status == "completed",
+        )
+    )
+    if existing is not None:
+        return metadata_to_dict(existing)
+    return generate_clip_metadata(db, video_id, candidate_id)

@@ -12,7 +12,7 @@ Paste a link, and the app transcribes the video, finds promising moments, scores
 - **Selective by design.** At most five Shorts per video, best first, with overlapping moments removed.
 - **Explained picks.** The AI scores hook, humor, storytelling, visual interest, completeness and dialogue, and says why.
 - **Simple library.** Search your originals, open one to see its Shorts, then play or download them.
-- **Title, description and hashtags.** Written by the local model, editable before you post.
+- **Ready for YouTube.** The local model writes a title, description and hashtags for every Short. Edit them, then copy them into the upload form.
 - **Resumable.** Interrupted jobs are detected at startup, and finished work is reused.
 - **Local AI.** Transcription and scoring run on your machine, with no paid AI API.
 
@@ -26,7 +26,8 @@ flowchart LR
     D --> E[Vision model checks up to 4 frames each]
     E --> F[Language model scores each moment]
     F --> G[Keep up to 5]
-    G --> H[Render 9:16 Shorts]
+    G --> I[Write titles and descriptions]
+    I --> H[Render 9:16 Shorts]
 ```
 
 Running a vision model on every scene is slow, so cheap rules (dialogue, emotion words, editing pace, length) narrow the field first. The AI then looks closely only at the shortlist.
@@ -98,7 +99,9 @@ Stop each with Ctrl+C. Ctrl+Z only pauses a server and leaves its port in use, w
 1. Open **Import**, paste a video link, name it, and confirm you have the rights to use it.
 2. Choose **Import and process video**, and keep the servers running until it finishes.
 3. Open **Library** and select the video. Its Shorts are listed best first.
-4. Play a Short, edit its title and hashtags, and download it.
+4. Play a Short, check its title and description, and download it. The file is named after the title, so YouTube can fill that in for you.
+
+The upload text for every Short is also saved in `media/videos/video_<id>/results/youtube_uploads.json`. To change the writing style, edit [`shorts_metadata.txt`](backend/app/prompts/shorts_metadata.txt).
 
 If processing stops partway, open the video in **Library** and choose **Resume and make Shorts**.
 
@@ -146,8 +149,9 @@ backend/app/
   core/                settings, database, logging
   integrations/        Ollama client
   models/, schemas/    database tables and API types
+  prompts/             editable AI prompts
   services/            video, scene, scoring and clip logic
-    pipeline/          the 12 processing stages and their runner
+    pipeline/          the 13 processing stages and their runner
 backend/tests/
 frontend/src/
   api/                 backend requests

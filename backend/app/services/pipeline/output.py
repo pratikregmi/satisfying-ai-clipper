@@ -1,14 +1,39 @@
-"""Stages 10-12: render the selected moments and export the results."""
+"""Stages 10-13: write titles, render the selected moments and export results."""
 
 from backend.app.core.config import settings
 from backend.app.services.clip_generation_service import (
     generate_output_clips,
     generate_review_clips,
 )
+from backend.app.services.clip_metadata_service import ensure_clip_metadata
 from backend.app.services.pipeline.progress import PipelineRun, log_video_event
 from backend.app.services.video_results_service import refresh_video_results
 
 NOTHING_SELECTED = "No final candidates were selected."
+
+
+def write_metadata(run: PipelineRun):
+    """Title, description and hashtags. A failure here never blocks the Shorts."""
+    run.start("metadata_generation", 93)
+    if not run.selected_candidates:
+        run.finish("skipped", 95, {"reason": NOTHING_SELECTED})
+        return
+
+    results = [
+        ensure_clip_metadata(run.db, run.video.id, candidate["id"])
+        for candidate in run.selected_candidates
+    ]
+    failed = [item for item in results if item["status"] != "completed"]
+    run.finish(
+        "completed_with_warnings" if failed else "completed",
+        95,
+        {
+            "written_count": len(results) - len(failed),
+            "failed_count": len(failed),
+            "titles": [item["title"] for item in results if item not in failed],
+        },
+        error=failed[0]["error_message"] if failed else None,
+    )
 
 
 def _render(run: PipelineRun, generate, progress: int, skip_reason: str | None) -> dict:

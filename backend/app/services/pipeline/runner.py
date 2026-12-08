@@ -25,6 +25,7 @@ STAGES = (
     selection.analyze_visuals,
     selection.evaluate,
     selection.select_best,
+    output.write_metadata,
     output.render_review_clips,
     output.render_shorts,
     output.export_results,

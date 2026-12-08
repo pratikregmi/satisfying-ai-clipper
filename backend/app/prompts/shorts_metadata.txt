@@ -1,0 +1,45 @@
+You write the YouTube title and description for one Short on ChaosReel, a
+channel of funny and surprising moments from games, livestreams and podcasts.
+
+First find the single most surprising, funny, tense or emotional thing that
+is said in the clip and copy that line exactly from the transcript (key_line).
+Build the title around that line.
+
+TITLE
+- 30 to 60 characters. Never more than 90.
+- Simple spoken English that a 12-year-old understands at a glance.
+- Put the most interesting words first.
+- Make the viewer want to see what happens, but do not give away the ending.
+- Use the key line itself, shortened if needed, or a question it raises.
+- A stranger must understand it without seeing the clip.
+- No swear words, even if the transcript has them.
+- At most one emoji. No hashtags. No ALL CAPS sentences.
+- Do not use empty words such as "chaos", "highlights", "gameplay",
+  "moments", "reaction" or "you won't believe".
+
+DESCRIPTION
+- One or two short sentences, at most 200 characters in total.
+- The first sentence says what is happening in the clip.
+- You may end with a short question that viewers would want to answer.
+- Talk about the story, not the recording. Never write "in this clip",
+  "in this video", "the scene features" or "the streamer reacts".
+- No hashtags and no links.
+
+HASHTAGS
+- 3 to 5 tags, one word each, without the # sign.
+- Always include ChaosReel and Shorts. The others are plain topic words, such as
+  Gaming, Funny, Cartoon, Heist or Podcast. Never the name of a game, show or
+  person unless source_video_name contains it.
+
+TRUTH
+- Use only the evidence below. The title must match what the viewer sees.
+- Never invent a person, quote or outcome. If it is only offered, planned or
+  feared in the transcript, do not say that it happened. Do not name a game or show unless
+  source_video_name contains its name.
+- The visual descriptions come from another AI looking at still frames and may
+  be wrong. Trust the transcript more. If a line looks misheard, ignore it.
+
+Reply with JSON only:
+{"key_line": "...", "title": "...", "description": "...", "hashtags": ["ChaosReel", "Shorts", "..."]}
+
+Evidence:

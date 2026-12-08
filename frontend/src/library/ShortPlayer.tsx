@@ -1,9 +1,11 @@
 import { useEffect, useState } from "react";
 import { generateMetadata, saveMetadata } from "./api";
 import {
+  downloadName,
   formatClock,
   parseHashtags,
   shortTitle,
+  youtubeDescription,
   type ClipMetadata,
   type ShortItem,
 } from "./types";
@@ -104,7 +106,7 @@ export function ShortPlayer({
             <Explanation key={`why-${item.clip.candidate_id}`} text={moment.explanation} />
           ) : null}
 
-          <a className="lib-button primary" href={item.file.url} download={item.file.filename}>
+          <a className="lib-button primary" href={item.file.url} download={downloadName(item)}>
             Download Short ↓
           </a>
           {item.clip.review ? (
@@ -203,10 +205,11 @@ function DetailsEditor({
     }
   };
 
-  const hashtagText = parseHashtags(hashtags).map((tag) => `#${tag}`).join(" ");
+  const fullDescription = youtubeDescription(description, hashtags);
 
   return (
     <div className="lib-details">
+      <strong className="lib-details-heading">For your YouTube upload</strong>
       <div className="lib-details-actions">
         <button type="button" className="lib-button" disabled={busy !== null} onClick={() => run("generate")}>
           {busy === "generate" ? "Writing..." : saved ? "Rewrite with AI" : "Write title & hashtags with AI"}
@@ -216,12 +219,18 @@ function DetailsEditor({
             Copy title
           </button>
         ) : null}
-        {hashtagText ? (
-          <button type="button" className="lib-button" onClick={() => copy("Hashtags", hashtagText)}>
-            Copy hashtags
+        {fullDescription ? (
+          <button
+            type="button"
+            className="lib-button"
+            onClick={() => copy("Description with hashtags", fullDescription)}
+          >
+            Copy description
           </button>
         ) : null}
       </div>
+
+      {fullDescription && !open ? <p className="lib-details-text">{fullDescription}</p> : null}
 
       <button type="button" className="lib-link" onClick={() => setOpen((value) => !value)}>
         {open ? "Hide details" : "Edit title, description & hashtags"}
@@ -245,11 +254,6 @@ function DetailsEditor({
             <button type="button" className="lib-button primary" disabled={busy !== null} onClick={() => run("save")}>
               {busy === "save" ? "Saving..." : "Save"}
             </button>
-            {description ? (
-              <button type="button" className="lib-button" onClick={() => copy("Description", description)}>
-                Copy description
-              </button>
-            ) : null}
           </div>
         </div>
       ) : null}

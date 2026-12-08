@@ -14,7 +14,9 @@ from backend.app.models.scene_analysis import SceneAnalysis
 from backend.app.models.scene_transcript import SceneTranscriptMatch
 from backend.app.models.moment_candidate import MomentCandidate
 from backend.app.models.pipeline_job import PipelineJob
+from backend.app.models.clip_metadata import ClipMetadata
 
+from backend.app.services.clip_metadata_service import youtube_fields
 from backend.app.services.video_storage_service import export_json
 
 
@@ -99,6 +101,16 @@ def refresh_video_results(
         .order_by(PipelineJob.created_at)
     ).all()
 
+    clip_metadata = db.scalars(
+        select(ClipMetadata)
+        .join(MomentCandidate, MomentCandidate.id == ClipMetadata.candidate_id)
+        .where(
+            MomentCandidate.video_id == video_id,
+            ClipMetadata.status == "completed",
+        )
+        .order_by(ClipMetadata.candidate_id)
+    ).all()
+
     ranking_exports = []
 
     for job in pipeline_jobs:
@@ -124,6 +136,17 @@ def refresh_video_results(
     }
 
     exports = {
+        "youtube_uploads.json": {
+            **common_metadata,
+            "total": len(clip_metadata),
+            "shorts": [
+                {
+                    "file": f"candidate_{item.candidate_id}_shorts.mp4",
+                    **youtube_fields(item),
+                }
+                for item in clip_metadata
+            ],
+        },
         "video.json": {
             **common_metadata,
             "video": _serialize_model(video),

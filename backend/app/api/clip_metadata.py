@@ -9,6 +9,7 @@ from backend.app.models.clip_metadata import ClipMetadata
 from backend.app.models.moment_candidate import MomentCandidate
 from backend.app.models.video import Video
 from backend.app.services.clip_metadata_service import (
+    MAX_TITLE_LENGTH,
     generate_clip_metadata,
     metadata_to_dict,
 )
@@ -21,7 +22,7 @@ router = APIRouter(
 
 
 class ClipMetadataUpdate(BaseModel):
-    title: str = Field(min_length=1, max_length=255)
+    title: str = Field(min_length=1, max_length=MAX_TITLE_LENGTH)
     description: str = Field(min_length=1)
     hashtags: list[str] = Field(min_length=3, max_length=8)
 

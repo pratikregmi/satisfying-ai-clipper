@@ -362,3 +362,12 @@
 }
 
 .scenes-heading .lib-select { max-width: 320px; }
+
+.lib-details-heading { font-size: 13px; }
+.lib-details-text {
+  margin: 0;
+  color: #a9abba;
+  font-size: 12.5px;
+  line-height: 1.55;
+  white-space: pre-line;
+}

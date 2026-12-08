@@ -95,6 +95,18 @@ export function shortTitle(item: ShortItem): string {
   return title || `Short ${item.number}`;
 }
 
+/** YouTube fills in the title from the filename, so name the file after it. */
+export function downloadName(item: ShortItem): string {
+  const title = item.clip.metadata?.title?.replace(/[\\/:*?"<>|]/g, "").trim();
+  return title ? `${title}.mp4` : item.file.filename;
+}
+
+/** Description with hashtags, ready to paste into YouTube. */
+export function youtubeDescription(description: string, hashtags: string): string {
+  const tags = parseHashtags(hashtags).map((tag) => `#${tag}`).join(" ");
+  return [description.trim(), tags].filter(Boolean).join("\n\n");
+}
+
 export function formatClock(seconds: number): string {
   const safe = Math.max(0, Math.floor(seconds));
   const h = Math.floor(safe / 3600);

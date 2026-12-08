@@ -47,6 +47,11 @@ const PIPELINE_STAGES = [
     description: "Keeping only moments that clear the viral bar (up to 5 by default).",
   },
   {
+    key: "metadata_generation",
+    label: "Writing titles and descriptions",
+    description: "AI writes the YouTube title, description and hashtags.",
+  },
+  {
     key: "clip_generation",
     label: "Review clips (optional)",
     description: "Skipped unless horizontal review clips are turned on.",

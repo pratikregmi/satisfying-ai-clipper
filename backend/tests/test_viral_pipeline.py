@@ -9,6 +9,7 @@ from sqlalchemy import create_engine, event
 from sqlalchemy.orm import sessionmaker
 
 from backend.app.core.database import Base, configure_sqlite_connection
+from backend.app.models.clip_metadata import ClipMetadata
 from backend.app.models.moment_candidate import MomentCandidate
 from backend.app.models.pipeline_job import PipelineJob
 from backend.app.models.scene_analysis import SceneAnalysis
@@ -18,6 +19,7 @@ from backend.app.services import (
     scene_batch_service,
     video_storage_service,
 )
+from backend.app.services.clip_metadata_service import ensure_clip_metadata, youtube_fields
 from backend.app.services.moment_scoring import calculate_pace_score
 from backend.app.services.pipeline import output, preparation, progress, runner
 from backend.app.services.viral_selection_service import (
@@ -169,6 +171,12 @@ def test_pipeline_makes_few_shorts_and_limited_vision_calls(db, tmp_path, monkey
     evaluations = iter(range(100))
 
     def fake_urlopen(request, timeout):
+        prompt = json.loads(request.data)["messages"][0]["content"]
+        if "YouTube title and description" in prompt:
+            return FakeOllamaResponse({
+                "title": "She said <what>? " + "very long " * 12,
+                "description": "A short story.",
+                "hashtags": ["#ChaosReel", "Shorts", "Story"]})
         n = next(evaluations)
         score = 92 - n * 3  # descending quality
         return FakeOllamaResponse({
@@ -217,6 +225,21 @@ def test_pipeline_makes_few_shorts_and_limited_vision_calls(db, tmp_path, monkey
     assert len(vision_calls) <= 40
     assert check.query(SceneAnalysis).count() == len(vision_calls)
     assert details["visual_analysis"]["mode"] == "shortlist_only"
+
+    # Every Short has upload details that YouTube accepts.
+    assert details["metadata_generation"]["written_count"] == len(rendered)
+    for row in check.query(ClipMetadata).all():
+        fields = youtube_fields(row)
+        assert fields["title"].startswith("She said what?")
+        assert len(fields["title"]) <= 100
+        assert fields["description"] == "A short story.\n\n#ChaosReel #Shorts #Story"
+
+    # The pipeline keeps details that were already written or edited.
+    edited = check.query(ClipMetadata).first()
+    edited.title = "My own title"
+    check.commit()
+    kept = ensure_clip_metadata(check, video.id, edited.candidate_id)
+    assert kept["title"] == "My own title"
 
     # Best-scored moments were chosen, in score order.
     scores = [c["final_score"] for c in rendered]

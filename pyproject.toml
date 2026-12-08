@@ -1,0 +1,17 @@
+[tool.pytest.ini_options]
+testpaths = ["backend/tests"]
+addopts = "-q"
+
+[tool.ruff]
+target-version = "py313"
+line-length = 100
+extend-exclude = ["venv", "backups", "media", "frontend"]
+
+[tool.ruff.lint]
+# Start with correctness rules; tighten as modules are refactored.
+select = ["E", "F", "W"]
+ignore = ["E501"]
+
+[tool.ruff.lint.per-file-ignores]
+# Model imports register tables with SQLAlchemy metadata.
+"backend/app/main.py" = ["F401", "E402"]

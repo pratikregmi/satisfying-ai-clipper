@@ -73,3 +73,21 @@ backups/
 # Local diagnostic references and temporary backups
 /cmd.txt
 *.before_*
+
+# Local development process state
+/.runtime/
+
+# Timestamped editor backups
+*.backup-*
+
+# Model weights anywhere in the tree
+*.gguf
+*.safetensors
+*.pt
+*.pth
+*.ckpt
+*.onnx
+*.bin
+
+# TypeScript incremental build info
+*.tsbuildinfo

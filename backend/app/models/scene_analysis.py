@@ -4,6 +4,7 @@ from datetime import datetime
 from sqlalchemy import DateTime, ForeignKey, Integer, String, Text
 from sqlalchemy.orm import Mapped, mapped_column
 
+from backend.app.core.config import settings
 from backend.app.core.database import Base
 
 
@@ -56,7 +57,7 @@ class SceneAnalysis(Base):
 
     model_name: Mapped[str] = mapped_column(
         String(100),
-        default="qwen3.5:4b",
+        default=settings.ollama_model,
     )
 
     analyzed_at: Mapped[datetime] = mapped_column(

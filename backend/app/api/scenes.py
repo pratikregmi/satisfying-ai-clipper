@@ -7,11 +7,11 @@ from fastapi.responses import FileResponse
 from sqlalchemy import select, func
 from sqlalchemy.orm import Session
 
-from backend.app.core.database import PROJECT_ROOT, get_db
+from backend.app.core.config import to_stored_path
+from backend.app.core.database import get_db
 from backend.app.models.video import Video
 from backend.app.models.scene import Scene
-from backend.app.models.clip_metadata import ClipMetadata
-from backend.app.services.clip_metadata_service import metadata_to_dict
+from backend.app.services.clip_library_service import collect_video_clips
 from backend.app.schemas.scene import SceneResponse
 from backend.app.services.scene_service import (
     detect_scenes,
@@ -201,9 +201,7 @@ def create_scene_thumbnails(
                         "Generated thumbnail is outside the video's storage folder."
                     )
 
-                scene.thumbnail_path = str(
-                    resolved_path.relative_to(PROJECT_ROOT)
-                )
+                scene.thumbnail_path = to_stored_path(resolved_path)
                 updated += 1
 
         db.commit()
@@ -312,72 +310,7 @@ def list_video_clips(
             detail="Video not found.",
         )
 
-    clips_directory = get_video_storage_paths(video_id)["clips"].resolve()
-
-    if not clips_directory.is_dir():
-        return {"video_id": video_id, "total": 0, "clips": []}
-
-    clips_by_candidate = {}
-
-    for clip_path in clips_directory.iterdir():
-        match = re.fullmatch(
-            r"candidate_(\d+)_(review|shorts|full)\.mp4",
-            clip_path.name,
-        )
-
-        if not match or not clip_path.is_file():
-            continue
-
-        try:
-            resolved_path = clip_path.resolve()
-            if not resolved_path.is_relative_to(clips_directory):
-                continue
-        except OSError:
-            continue
-
-        candidate_id = int(match.group(1))
-        clip_type = match.group(2)
-
-        item = clips_by_candidate.setdefault(
-            candidate_id,
-            {
-                "candidate_id": candidate_id,
-                "review": None,
-                "shorts": None,
-                "full": None,
-                "metadata": None,
-            },
-        )
-
-        item[clip_type] = {
-            "filename": clip_path.name,
-            "url": f"/api/videos/{video_id}/clips/{clip_path.name}",
-            "size_bytes": resolved_path.stat().st_size,
-        }
-
-    clips = [
-        clips_by_candidate[candidate_id]
-        for candidate_id in sorted(clips_by_candidate)
-    ]
-
-    candidate_ids = list(clips_by_candidate)
-
-    if candidate_ids:
-        metadata_rows = db.scalars(
-            select(ClipMetadata).where(
-                ClipMetadata.candidate_id.in_(candidate_ids)
-            )
-        ).all()
-
-        metadata_by_candidate = {
-            row.candidate_id: metadata_to_dict(row)
-            for row in metadata_rows
-        }
-
-        for clip in clips:
-            clip["metadata"] = metadata_by_candidate.get(
-                clip["candidate_id"]
-            )
+    clips = collect_video_clips(db, video_id)
 
     return {
         "video_id": video_id,

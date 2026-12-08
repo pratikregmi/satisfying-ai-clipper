@@ -3,10 +3,11 @@ import json
 from fastapi import APIRouter, BackgroundTasks, HTTPException, Query
 from sqlalchemy import select
 
+from backend.app.core.config import settings
 from backend.app.core.database import SessionLocal
 from backend.app.models.pipeline_job import PipelineJob
 from backend.app.models.video import Video
-from backend.app.services.pipeline_service import run_pipeline_job
+from backend.app.services.pipeline import run_pipeline_job
 from backend.app.core.workflow_logger import log_workflow
 
 router = APIRouter(
@@ -19,9 +20,15 @@ router = APIRouter(
 def start_pipeline(
     video_id: int,
     background_tasks: BackgroundTasks,
-    evaluation_limit: int = Query(default=40, ge=1, le=100),
-    evaluation_batch_size: int = Query(default=3, ge=1, le=5),
-    scene_batch_size: int = Query(default=5, ge=1, le=20),
+    evaluation_limit: int = Query(
+        default=settings.pipeline_evaluation_limit, ge=1, le=100
+    ),
+    evaluation_batch_size: int = Query(
+        default=settings.pipeline_evaluation_batch_size, ge=1, le=5
+    ),
+    scene_batch_size: int = Query(
+        default=settings.pipeline_scene_batch_size, ge=1, le=20
+    ),
 ):
     db = SessionLocal()
 

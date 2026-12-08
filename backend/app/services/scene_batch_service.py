@@ -25,6 +25,48 @@ def _log_video_event(video_id: int, level: str, message: str) -> None:
         pass
 
 
+def analyze_and_save_scene(db: Session, video_id: int, scene: Scene) -> None:
+    """Run Ollama vision on one scene thumbnail and commit the analysis.
+
+    The thumbnail must live in this video's scene-thumbnail folder.
+    Raises on any failure; the caller decides how to record it.
+    """
+
+    expected_thumbnail_directory = (
+        get_video_storage_paths(video_id)["scene_thumbnails"].resolve()
+    )
+
+    if not scene.thumbnail_path:
+        raise FileNotFoundError("Scene thumbnail path is missing.")
+
+    image_path = resolve_video_storage_path(video_id, scene.thumbnail_path)
+
+    if not image_path.is_relative_to(expected_thumbnail_directory):
+        raise ValueError(
+            "Scene thumbnail does not belong to this video's scene-thumbnail folder."
+        )
+
+    if not image_path.is_file():
+        raise FileNotFoundError(f"Thumbnail not found: {image_path}")
+
+    result = analyze_scene_image(image_path)
+
+    db.add(
+        SceneAnalysis(
+            scene_id=scene.id,
+            description=result["description"],
+            characters=json.dumps(result["characters"]),
+            actions=json.dumps(result["actions"]),
+            objects=json.dumps(result["objects"]),
+            setting=result["setting"],
+            mood=result["mood"],
+            raw_response=result["raw_response"],
+            model_name=result["model_name"],
+        )
+    )
+    db.commit()
+
+
 def process_scene_batch(
     db: Session,
     video_id: int,
@@ -67,54 +109,12 @@ def process_scene_batch(
     completed = 0
     failed = []
 
-    expected_thumbnail_directory = (
-        get_video_storage_paths(video_id)["scene_thumbnails"]
-        .resolve()
-    )
-
     for scene in scenes:
         scene_id = scene.id
         scene_number = scene.scene_number
 
         try:
-            if not scene.thumbnail_path:
-                raise FileNotFoundError(
-                    "Scene thumbnail path is missing."
-                )
-
-            image_path = resolve_video_storage_path(
-                video_id,
-                scene.thumbnail_path,
-            )
-
-            if not image_path.is_relative_to(
-                expected_thumbnail_directory
-            ):
-                raise ValueError(
-                    "Scene thumbnail does not belong to this video's scene-thumbnail folder."
-                )
-
-            if not image_path.is_file():
-                raise FileNotFoundError(
-                    f"Thumbnail not found: {image_path}"
-                )
-
-            result = analyze_scene_image(image_path)
-
-            analysis = SceneAnalysis(
-                scene_id=scene_id,
-                description=result["description"],
-                characters=json.dumps(result["characters"]),
-                actions=json.dumps(result["actions"]),
-                objects=json.dumps(result["objects"]),
-                setting=result["setting"],
-                mood=result["mood"],
-                raw_response=result["raw_response"],
-                model_name=result["model_name"],
-            )
-
-            db.add(analysis)
-            db.commit()
+            analyze_and_save_scene(db, video_id, scene)
 
             completed += 1
 

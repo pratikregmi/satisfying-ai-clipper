@@ -1,10 +1,9 @@
 import logging
-from pathlib import Path
 
-from backend.app.core.database import PROJECT_ROOT
+from backend.app.core.config import settings
 
 
-LOG_FILE = PROJECT_ROOT / "logs.txt"
+LOG_FILE = settings.workflow_log_file
 
 logger = logging.getLogger("satisfyingai.workflow")
 logger.setLevel(logging.INFO)

@@ -4,6 +4,7 @@ import subprocess
 import uuid
 from pathlib import Path
 
+from backend.app.core.config import settings
 from backend.app.services.video_service import get_video_metadata
 from backend.app.services.video_storage_service import (
     ensure_video_storage,
@@ -11,7 +12,14 @@ from backend.app.services.video_storage_service import (
 )
 
 
+# Horizontal review clips keep generous context around the moment.
 CLIP_PADDING_SECONDS = 5.0
+
+# Shorts must open on the hook: only a tiny lead-in, a short tail for the payoff.
+SHORTS_LEAD_IN_SECONDS = settings.shorts_lead_in_seconds
+SHORTS_TAIL_SECONDS = settings.shorts_tail_seconds
+SHORTS_X264_PRESET = settings.shorts_x264_preset
+SHORTS_CRF = settings.shorts_crf
 
 
 def generate_review_clips(
@@ -278,7 +286,9 @@ def generate_output_clips(
 
     logger.info(
         "Shorts generation started | Original source | "
-        "1080x1920 | libx264 slow CRF 18 | Selected: %s",
+        "1080x1920 | libx264 %s CRF %s | Selected: %s",
+        SHORTS_X264_PRESET,
+        SHORTS_CRF,
         len(selected_candidates),
     )
 
@@ -311,8 +321,8 @@ def generate_output_clips(
             ):
                 raise ValueError("Candidate has invalid timestamps.")
 
-            clip_start = max(0.0, start - CLIP_PADDING_SECONDS)
-            clip_end = min(video_duration, end + CLIP_PADDING_SECONDS)
+            clip_start = max(0.0, start - SHORTS_LEAD_IN_SECONDS)
+            clip_end = min(video_duration, end + SHORTS_TAIL_SECONDS)
             clip_duration = clip_end - clip_start
 
             if clip_duration <= 0:
@@ -348,8 +358,8 @@ def generate_output_clips(
                 "-map", "[output]",
                 "-map", "0:a?",
                 "-c:v", "libx264",
-                "-preset", "slow",
-                "-crf", "18",
+                "-preset", SHORTS_X264_PRESET,
+                "-crf", str(SHORTS_CRF),
                 "-pix_fmt", "yuv420p",
                 "-c:a", "aac",
                 "-b:a", "192k",

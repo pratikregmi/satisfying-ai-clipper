@@ -1,17 +1,13 @@
 import json
 import re
-from urllib.error import HTTPError, URLError
-from urllib.request import Request, urlopen
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from backend.app.core.config import settings
+from backend.app.integrations.ollama import chat_json
 from backend.app.models.clip_metadata import ClipMetadata
 from backend.app.models.moment_candidate import MomentCandidate
-from backend.app.services.scene_analysis_service import (
-    MODEL_NAME,
-    OLLAMA_URL,
-)
 
 
 def _parse_list(value) -> list:
@@ -173,7 +169,7 @@ def generate_clip_metadata(
         db.add(metadata)
 
     metadata.status = "generating"
-    metadata.model_name = MODEL_NAME
+    metadata.model_name = settings.ollama_model
     metadata.error_message = None
     db.commit()
     db.refresh(metadata)
@@ -213,35 +209,8 @@ Return exactly this structure:
 Clip evidence:
 """ + json.dumps(evidence, ensure_ascii=False)
 
-    payload = {
-        "model": MODEL_NAME,
-        "messages": [
-            {
-                "role": "user",
-                "content": prompt,
-            }
-        ],
-        "format": "json",
-        "stream": False,
-        "think": False,
-        "options": {
-            "temperature": 0.4,
-        },
-    }
-
-    request = Request(
-        OLLAMA_URL,
-        data=json.dumps(payload).encode("utf-8"),
-        headers={"Content-Type": "application/json"},
-        method="POST",
-    )
-
     try:
-        with urlopen(request, timeout=300) as response:
-            result = json.loads(response.read().decode("utf-8"))
-
-        response_text = result.get("message", {}).get("content", "")
-        generated = _validate_metadata(json.loads(response_text))
+        generated = _validate_metadata(chat_json(prompt, temperature=0.4))
 
         metadata.title = generated["title"]
         metadata.description = generated["description"]
@@ -250,7 +219,7 @@ Clip evidence:
             ensure_ascii=False,
         )
         metadata.status = "completed"
-        metadata.model_name = MODEL_NAME
+        metadata.model_name = settings.ollama_model
         metadata.error_message = None
 
         db.commit()
@@ -258,16 +227,10 @@ Clip evidence:
 
         return metadata_to_dict(metadata)
 
-    except HTTPError as error:
-        error_body = error.read().decode("utf-8", errors="replace")
-        failure_message = f"Ollama returned HTTP {error.code}: {error_body}"
+    except RuntimeError as error:
+        failure_message = str(error)
 
-    except URLError:
-        failure_message = (
-            "Could not connect to Ollama. Make sure Ollama is running."
-        )
-
-    except (ValueError, TypeError, KeyError, json.JSONDecodeError) as error:
+    except (ValueError, TypeError, KeyError) as error:
         failure_message = f"Metadata validation failed: {error}"
 
     except Exception as error:
@@ -286,7 +249,7 @@ Clip evidence:
 
     metadata.status = "failed"
     metadata.error_message = failure_message[:2000]
-    metadata.model_name = MODEL_NAME
+    metadata.model_name = settings.ollama_model
     db.commit()
     db.refresh(metadata)
 

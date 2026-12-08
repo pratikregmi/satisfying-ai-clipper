@@ -11,17 +11,14 @@ from urllib.parse import urljoin, urlparse
 
 import httpx
 
+from backend.app.core.config import settings
 
-MAX_DOWNLOAD_SIZE = 1024 * 1024 * 1024
+
+MAX_DOWNLOAD_SIZE = settings.max_upload_bytes
+SIZE_LIMIT_TEXT = f"{MAX_DOWNLOAD_SIZE / 1024 ** 3:g} GB"
 MAX_REDIRECTS = 5
 
-ALLOWED_EXTENSIONS = {
-    ".mp4",
-    ".mov",
-    ".m4v",
-    ".mkv",
-    ".webm",
-}
+ALLOWED_EXTENSIONS = settings.allowed_video_extensions
 
 
 def validate_download_url(url: str) -> str:
@@ -165,7 +162,7 @@ def _download_youtube_video(
             "--quiet",
             "--no-simulate",
             "--socket-timeout", "30",
-            "--max-filesize", "1G",
+            "--max-filesize", str(MAX_DOWNLOAD_SIZE),
             "--format",
             "bestvideo[height<=1440]+bestaudio/best[height<=1440]",
             "--merge-output-format", "mkv",
@@ -211,7 +208,7 @@ def _download_youtube_video(
 
         if file_size > MAX_DOWNLOAD_SIZE:
             raise ValueError(
-                "Downloaded YouTube video exceeds the 1 GB limit."
+                f"Downloaded YouTube video exceeds the {SIZE_LIMIT_TEXT} limit."
             )
 
         extension = downloaded_path.suffix.lower()
@@ -292,16 +289,16 @@ def download_video(
 
             if content_length:
                 try:
-                    if int(content_length) > MAX_DOWNLOAD_SIZE:
-                        raise ValueError(
-                            "Video exceeds the 1 GB download limit."
-                        )
+                    declared_size = int(content_length)
                 except ValueError as error:
-                    if "1 GB" in str(error):
-                        raise
                     raise ValueError(
                         "Invalid download content length."
                     ) from error
+
+                if declared_size > MAX_DOWNLOAD_SIZE:
+                    raise ValueError(
+                        f"Video exceeds the {SIZE_LIMIT_TEXT} download limit."
+                    )
 
             extension = _get_file_extension(
                 current_url,
@@ -326,7 +323,7 @@ def download_video(
 
                         if downloaded > MAX_DOWNLOAD_SIZE:
                             raise ValueError(
-                                "Video exceeds the 1 GB download limit."
+                                f"Video exceeds the {SIZE_LIMIT_TEXT} download limit."
                             )
 
                         output.write(chunk)

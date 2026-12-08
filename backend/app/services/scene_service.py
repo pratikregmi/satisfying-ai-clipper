@@ -1,7 +1,6 @@
 
 from fractions import Fraction
 from pathlib import Path
-import subprocess
 import cv2
 
 from scenedetect import SceneManager, open_video
@@ -36,11 +35,6 @@ def detect_scenes(video_path: Path, threshold: float = 27.0):
         })
 
     return results
-
-
-from fractions import Fraction
-from pathlib import Path
-import cv2
 
 
 def generate_scene_thumbnails(

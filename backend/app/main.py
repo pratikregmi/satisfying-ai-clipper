@@ -1,7 +1,11 @@
 
+import logging
+from contextlib import asynccontextmanager
+
 from fastapi import FastAPI
 
-from backend.app.core.database import Base, engine
+from backend.app.core.database import Base, SessionLocal, engine
+from backend.app.services.job_recovery import mark_interrupted_jobs
 from backend.app.models.video import Video
 from backend.app.models.scene import Scene
 
@@ -31,18 +35,39 @@ from backend.app.models.moment_candidate import MomentCandidate
 from backend.app.models.pipeline_job import PipelineJob
 from backend.app.models.clip_metadata import ClipMetadata
 from backend.app.api.pipeline import router as pipeline_router
+from backend.app.api.library import router as library_router
 from backend.app.api.clip_metadata import router as clip_metadata_router
 
 from backend.app.api.moment_discovery import (
     router as moment_discovery_router,
 )
 
-Base.metadata.create_all(bind=engine)
+startup_logger = logging.getLogger("uvicorn.error")
+
+
+@asynccontextmanager
+async def lifespan(_app: FastAPI):
+    Base.metadata.create_all(bind=engine)
+
+    db = SessionLocal()
+    try:
+        recovered = mark_interrupted_jobs(db)
+    finally:
+        db.close()
+
+    if any(recovered.values()):
+        startup_logger.warning(
+            "Marked interrupted jobs as failed: %s", recovered
+        )
+
+    yield
+
 
 app = FastAPI(
     title="SatisfyingAI",
     description="Local AI-powered video clipping and content creation platform",
     version="0.3.0",
+    lifespan=lifespan,
 )
 
 app.include_router(videos_router)
@@ -55,6 +80,7 @@ app.include_router(scene_analysis_jobs_router)
 app.include_router(moment_discovery_router)
 app.include_router(pipeline_router)
 app.include_router(clip_metadata_router)
+app.include_router(library_router)
 
 @app.get("/")
 def home():

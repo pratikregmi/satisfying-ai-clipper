@@ -12,6 +12,7 @@ from sqlalchemy import (
 )
 from sqlalchemy.orm import Mapped, mapped_column
 
+from backend.app.core.config import settings
 from backend.app.core.database import Base
 
 
@@ -37,7 +38,7 @@ class Transcription(Base):
     )
 
     model_name: Mapped[str] = mapped_column(
-        String(50), default="base"
+        String(50), default=settings.whisper_model
     )
 
     error_message: Mapped[str | None] = mapped_column(

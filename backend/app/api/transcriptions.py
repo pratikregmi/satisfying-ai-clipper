@@ -1,10 +1,10 @@
 
 from datetime import datetime
-from pathlib import Path
 
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException
 from sqlalchemy.orm import Session
 
+from backend.app.core.config import resolve_stored_path, settings
 from backend.app.core.database import SessionLocal, get_db
 from backend.app.models.video import Video
 from backend.app.models.transcription import (
@@ -15,9 +15,6 @@ from backend.app.services.transcription_service import transcribe_video
 
 
 router = APIRouter(prefix="/api/videos", tags=["Transcriptions"])
-
-PROJECT_ROOT = Path(__file__).resolve().parents[3]
-
 
 def run_transcription(video_id: int, model_name: str):
     db = SessionLocal()
@@ -38,10 +35,7 @@ def run_transcription(video_id: int, model_name: str):
         job.error_message = None
         db.commit()
 
-        video_path = Path(video.file_path)
-
-        if not video_path.is_absolute():
-            video_path = PROJECT_ROOT / video_path
+        video_path = resolve_stored_path(video.file_path)
 
         result = transcribe_video(
             video_path=video_path,
@@ -93,13 +87,14 @@ def run_transcription(video_id: int, model_name: str):
 def start_transcription(
     video_id: int,
     background_tasks: BackgroundTasks,
-    model_name: str = "base",
+    model_name: str = settings.whisper_model,
     db: Session = Depends(get_db),
 ):
-    if model_name not in {"tiny", "base", "small"}:
+    if model_name not in settings.whisper_allowed_models:
         raise HTTPException(
             status_code=400,
-            detail="Supported models: tiny, base, small",
+            detail="Supported models: "
+            + ", ".join(sorted(settings.whisper_allowed_models)),
         )
 
     video = db.query(Video).filter(Video.id == video_id).first()

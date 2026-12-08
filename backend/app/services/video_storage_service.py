@@ -2,10 +2,10 @@ import json
 import logging
 from pathlib import Path
 
-from backend.app.core.database import PROJECT_ROOT
+from backend.app.core.config import resolve_stored_path, settings
 
 
-VIDEO_STORAGE_ROOT = PROJECT_ROOT / "media" / "videos"
+VIDEO_STORAGE_ROOT = settings.video_storage_root
 
 
 def get_video_directory(video_id: int) -> Path:
@@ -51,12 +51,7 @@ def resolve_video_storage_path(
 ) -> Path:
     """Resolve a stored path and ensure it belongs to this video's folder."""
     root = get_video_directory(video_id).resolve()
-    path = Path(stored_path)
-
-    if not path.is_absolute():
-        path = PROJECT_ROOT / path
-
-    path = path.resolve()
+    path = resolve_stored_path(stored_path)
 
     if not path.is_relative_to(root):
         raise ValueError(

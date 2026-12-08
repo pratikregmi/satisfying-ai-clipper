@@ -1,18 +1,11 @@
-
 import json
-from urllib.error import HTTPError, URLError
-from urllib.request import Request, urlopen
 
 from sqlalchemy.orm import Session
 
+from backend.app.core.config import settings
+from backend.app.integrations.ollama import chat_json
 # Register the referenced Video table before loading MomentCandidate.
-from backend.app.models.video import Video
 from backend.app.models.moment_candidate import MomentCandidate
-
-from backend.app.services.scene_analysis_service import (
-    MODEL_NAME,
-    OLLAMA_URL,
-)
 
 
 def _parse_list(value) -> list:
@@ -107,34 +100,36 @@ def evaluate_moment_candidate(
     evidence = _prepare_evidence(candidate)
 
     prompt = """
-You are evaluating a potential short-form video moment.
+You are a YouTube Shorts editor deciding whether this moment can go viral.
+Most candidates should NOT pass. Only a clip a viewer would stop scrolling
+for, watch to the end, and want to rewatch or share deserves a high score.
 
-Use ONLY the evidence provided. The visual descriptions were generated
-by another AI and may contain mistakes. Do not treat uncertain details
-or character identities as facts.
+Use ONLY the evidence provided. Visual descriptions come from another AI
+looking at a few still frames and may be wrong; character identities are
+not facts. If there is little evidence, give low confidence.
 
-Evaluate whether this is an interesting, understandable, self-contained
-moment for a short-form audience.
+Score each from 0 to 100:
+- hook_score: Would the FIRST 2 SECONDS stop someone scrolling? A strong
+  action, reaction, surprising line, or visual starts immediately.
+- humor_score: Clear, instantly readable comedy (slapstick, reaction,
+  punchline). 0 if nothing funny.
+- storytelling_score: Understandable WITHOUT any context from the rest of
+  the video. A stranger must get it.
+- visual_interest_score: Movement, change, satisfying or striking visuals.
+  Be conservative; you only saw descriptions of stills.
+- completeness_score: Has a payoff (punchline, reveal, resolution) before
+  it ends. Penalize starting or ending mid-sentence or mid-action.
+- dialogue_quality_score: Lines are clear and add to the moment. Silent
+  clips can still score well elsewhere; score dialogue 50 if there is none
+  and it is not needed.
+- overall_score: Viral potential as a standalone Short: hook, payoff,
+  rewatch value and shareability. Reserve 80+ for genuinely standout moments.
+- confidence: How sure you are, given the evidence.
 
-Consider:
-- Hook: Does it quickly attract attention?
-- Humor: Is there clear comedic potential?
-- Storytelling: Is the sequence coherent and understandable?
-- Visual interest: Do the described actions and scene changes suggest
-  engaging visuals? Be conservative because you cannot see the images.
-- Completeness: Does the moment have a satisfying setup and payoff?
-- Dialogue quality: Is the dialogue understandable and engaging?
-- Overall: How strong is this candidate as a potential short-form moment?
-
-Important rules:
+Rules:
 - Do not reward a candidate merely for having lots of dialogue.
 - Penalize garbled, contradictory, or confusing transcript evidence.
-- Treat unusually long transcript intervals as unreliable timing evidence.
-- Do not assume that a scene description proves an event happened.
-- If the candidate appears to start or end mid-conversation, reflect that
-  in its completeness score.
-- Be honest about uncertainty.
-- Scores must be numbers from 0 to 100.
+- Treat unusually long transcript intervals as unreliable timing.
 - Return valid JSON only.
 
 Return exactly these fields:
@@ -155,52 +150,7 @@ Return exactly these fields:
 Candidate evidence:
 """ + json.dumps(evidence, ensure_ascii=False)
 
-    payload = {
-        "model": MODEL_NAME,
-        "messages": [
-            {
-                "role": "user",
-                "content": prompt,
-            }
-        ],
-        "format": "json",
-        "stream": False,
-        "think": False,
-        "options": {
-            "temperature": 0.1,
-        },
-    }
-
-    request = Request(
-        OLLAMA_URL,
-        data=json.dumps(payload).encode("utf-8"),
-        headers={"Content-Type": "application/json"},
-        method="POST",
-    )
-
-    try:
-        with urlopen(request, timeout=300) as response:
-            result = json.loads(response.read().decode("utf-8"))
-
-    except HTTPError as error:
-        error_body = error.read().decode("utf-8", errors="replace")
-        raise RuntimeError(
-            f"Ollama returned HTTP {error.code}: {error_body}"
-        ) from error
-
-    except URLError as error:
-        raise RuntimeError(
-            "Could not connect to Ollama. Make sure Ollama is running."
-        ) from error
-
-    response_text = result.get("message", {}).get("content", "")
-
-    try:
-        evaluation = json.loads(response_text)
-    except json.JSONDecodeError as error:
-        raise ValueError(
-            f"Ollama returned invalid JSON: {response_text}"
-        ) from error
+    evaluation = chat_json(prompt, temperature=0.1)
 
     score_fields = [
         "hook_score",
@@ -244,7 +194,7 @@ Candidate evidence:
 
     stored_evidence["ai_evaluation"] = {
         **evaluation,
-        "model_name": MODEL_NAME,
+        "model_name": settings.ollama_model,
     }
 
     candidate.evidence = json.dumps(stored_evidence, ensure_ascii=False)
@@ -259,7 +209,7 @@ Candidate evidence:
         "end_time": candidate.end_time,
         "duration": candidate.duration,
         "evaluation": evaluation,
-        "model_name": MODEL_NAME,
+        "model_name": settings.ollama_model,
         "saved": True,
     }
 

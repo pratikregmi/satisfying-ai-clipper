@@ -17,6 +17,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from backend.app.core.config import settings, to_stored_path
 from backend.app.core.database import get_db
 from backend.app.models.video import Video
 from backend.app.models.pipeline_job import PipelineJob
@@ -26,20 +27,17 @@ from backend.app.services.video_service import (
     generate_thumbnail,
 )
 from backend.app.services.downloader import download_video
-from backend.app.services.pipeline_service import run_pipeline_job
+from backend.app.services.pipeline import run_pipeline_job
 from backend.app.services.video_storage_service import (
     ensure_video_storage,
-    get_video_storage_paths,
     get_video_logger,
 )
 
 
 router = APIRouter(prefix="/api/videos", tags=["Videos"])
 
-PROJECT_ROOT = Path(__file__).resolve().parents[3]
-
-ALLOWED_EXTENSIONS = {".mp4", ".mov", ".m4v", ".mkv", ".webm"}
-MAX_FILE_SIZE = 1024 * 1024 * 1024  # 1 GB
+ALLOWED_EXTENSIONS = settings.allowed_video_extensions
+MAX_FILE_SIZE = settings.max_upload_bytes
 
 
 class VideoURLIngestRequest(BaseModel):
@@ -154,7 +152,10 @@ def upload_video(
                 if file_size > MAX_FILE_SIZE:
                     raise HTTPException(
                         status_code=413,
-                        detail="Maximum upload size is 1 GB.",
+                        detail=(
+                            "Maximum upload size is "
+                            f"{MAX_FILE_SIZE / 1024 ** 3:g} GB."
+                        ),
                     )
 
                 destination.write(chunk)
@@ -168,12 +169,8 @@ def upload_video(
         metadata = get_video_metadata(video_path)
         generate_thumbnail(video_path, thumbnail_path)
 
-        video.file_path = str(
-            video_path.relative_to(PROJECT_ROOT)
-        )
-        video.thumbnail_path = str(
-            thumbnail_path.relative_to(PROJECT_ROOT)
-        )
+        video.file_path = to_stored_path(video_path)
+        video.thumbnail_path = to_stored_path(thumbnail_path)
         video.file_size = file_size
 
         for key, value in metadata.items():
@@ -282,12 +279,8 @@ def ingest_video_url(
 
         video.original_filename = original_filename
         video.stored_filename = video_path.name
-        video.file_path = str(
-            video_path.relative_to(PROJECT_ROOT)
-        )
-        video.thumbnail_path = str(
-            thumbnail_path.relative_to(PROJECT_ROOT)
-        )
+        video.file_path = to_stored_path(video_path)
+        video.thumbnail_path = to_stored_path(thumbnail_path)
         video.file_size = file_size
 
         for key, value in metadata.items():
@@ -320,9 +313,9 @@ def ingest_video_url(
         background_tasks.add_task(
             run_pipeline_job,
             job.id,
-            40,  # Evaluation limit
-            3,   # Evaluation batch size
-            5,   # Scene batch size
+            settings.pipeline_evaluation_limit,
+            settings.pipeline_evaluation_batch_size,
+            settings.pipeline_scene_batch_size,
         )
 
         return {

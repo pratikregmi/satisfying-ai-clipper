@@ -120,6 +120,29 @@ def build_candidate_windows(scenes: list[Scene]) -> list[dict]:
     return windows
 
 
+def build_visual_evidence(
+    scenes: list[Scene],
+    analysis_by_scene: dict[int, SceneAnalysis],
+) -> list[dict]:
+    """Saved AI scene descriptions for the given scenes, in order."""
+    return [
+        {
+            "scene_id": scene.id,
+            "scene_number": scene.scene_number,
+            "start_time": scene.start_time,
+            "end_time": scene.end_time,
+            "description": analysis.description,
+            "characters": analysis.characters,
+            "actions": analysis.actions,
+            "objects": analysis.objects,
+            "setting": analysis.setting,
+            "mood": analysis.mood,
+        }
+        for scene in scenes
+        if (analysis := analysis_by_scene.get(scene.id)) is not None
+    ]
+
+
 def discover_video_moments(
     db: Session,
     video_id: int,
@@ -229,30 +252,10 @@ def discover_video_moments(
         )
 
         # Collect existing visual descriptions.
-
-        visual_evidence = []
-
-        for scene in window_scenes:
-
-            analysis = analysis_by_scene.get(scene.id)
-
-            if analysis is None:
-                continue
-
-            visual_evidence.append(
-                {
-                    "scene_id": scene.id,
-                    "scene_number": scene.scene_number,
-                    "start_time": scene.start_time,
-                    "end_time": scene.end_time,
-                    "description": analysis.description,
-                    "characters": analysis.characters,
-                    "actions": analysis.actions,
-                    "objects": analysis.objects,
-                    "setting": analysis.setting,
-                    "mood": analysis.mood,
-                }
-            )
+        visual_evidence = build_visual_evidence(
+            window_scenes,
+            analysis_by_scene,
+        )
 
         suspicious_transcripts = [
             {

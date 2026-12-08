@@ -1,114 +1,167 @@
 # Satisfying AI Clipper
 
-Satisfying AI Clipper is a local-first video analysis workspace. It helps creators inspect long-form footage by extracting metadata, finding scenes, transcribing dialogue, and analyzing scene thumbnails with locally run AI. The longer-term goal is to help creators find compelling moments and turn them into short-form videos.
+Turn a long video into a few vertical Shorts, using AI that runs on your own computer.
 
-Use the application with footage you own or have permission to use.
+Paste a link, and the app transcribes the video, finds promising moments, scores them with a local vision-language model, and renders up to five of the best as 1080 × 1920 clips. Each clip comes with a score and an explanation of why it was picked.
 
-## What it does today
+**Status:** working single-user prototype, developed on macOS. Use it only with footage you own or have permission to use.
 
-- Stores imported video files locally and extracts video metadata.
-- Detects scene boundaries and generates scene thumbnails.
-- Transcribes speech locally with `faster-whisper`.
-- Matches transcript segments to detected scenes.
-- Analyzes scene thumbnails with the Ollama vision model and returns structured descriptions, characters, actions, objects, setting, and mood.
-- Supports individual and batch scene analysis, plus background analysis jobs with progress tracking.
-- Saves scene analyses in SQLite so completed work can be reused.
-- Provides a React scene browser for video playback, scene navigation, thumbnails, and transcript review.
+## Features
 
-The current frontend is a scene browser; clip editing, vertical exports, subtitles, and creative generation are planned, not implemented.
+- **Link to Shorts in one step.** Import a video from the dashboard and the whole pipeline runs in the background with live progress.
+- **Selective by design.** At most five Shorts per video, best first, with overlapping moments removed.
+- **Explained picks.** The AI scores hook, humor, storytelling, visual interest, completeness and dialogue, and says why.
+- **Simple library.** Search your originals, open one to see its Shorts, then play or download them.
+- **Title, description and hashtags.** Written by the local model, editable before you post.
+- **Resumable.** Interrupted jobs are detected at startup, and finished work is reused.
+- **Local AI.** Transcription and scoring run on your machine, with no paid AI API.
+
+## How it works
+
+```mermaid
+flowchart LR
+    A[Import video] --> B[Transcribe and detect scenes]
+    B --> C[Generate candidate moments]
+    C --> D[Shortlist 10 with fast rules]
+    D --> E[Vision model checks up to 4 frames each]
+    E --> F[Language model scores each moment]
+    F --> G[Keep up to 5]
+    G --> H[Render 9:16 Shorts]
+```
+
+Running a vision model on every scene is slow, so cheap rules (dialogue, emotion words, editing pace, length) narrow the field first. The AI then looks closely only at the shortlist.
+
+In one real run, a 30-minute video with 490 scenes produced 632 candidate moments. The shortlist needed 39 frames instead of all 490 scenes, and the run took about 7 minutes on a MacBook Air. That time excludes download, transcription and scene detection, and 12 of the 39 frames had already been analyzed.
+
+The final ranking blends the AI's score with the rule-based score, and a moment needs 60 out of 100 to pass. If none pass, only the single best moment is rendered. The viral score shown in the app is the AI's own score, so it can be below 60 for a selected clip. It is an estimate, not a prediction of views.
 
 ## Technology
 
-- **Backend:** Python 3.13, FastAPI, SQLAlchemy, SQLite
-- **Frontend:** React 19, TypeScript, Vite
-- **Video and scenes:** FFmpeg/ffprobe, OpenCV, PySceneDetect
-- **Speech:** faster-whisper
-- **Visual analysis:** Ollama running `qwen3.5:4b` locally
+| Area | Tools |
+|---|---|
+| Backend | Python 3.13, FastAPI, SQLAlchemy 2, SQLite |
+| Frontend | React 19, TypeScript, Vite |
+| Video | FFmpeg, PySceneDetect, OpenCV, yt-dlp |
+| Speech | faster-whisper (`small`) |
+| Vision and scoring | Ollama running `qwen3.5:4b` |
+| Checks | pytest, Ruff, oxlint, TypeScript |
 
-## Requirements
+## Setup
 
-- Python 3.13
-- Node.js and npm
-- FFmpeg, including `ffprobe`, available on your `PATH`
-- Ollama for visual scene analysis
-
-Install the backend Python dependencies:
+You need Python 3.13, Node.js with npm, FFmpeg (including `ffprobe`) and [Ollama](https://ollama.com). From the repository root:
 
 ```bash
-python3.13 -m venv .venv
-source .venv/bin/activate
-python -m pip install -r backend/requirements.txt
-```
-
-Install FFmpeg using your operating system's package manager. On macOS with Homebrew:
-
-```bash
-brew install ffmpeg
-```
-
-Install and start Ollama, then download the model used by the backend:
-
-```bash
+python3.13 -m venv venv
+venv/bin/python -m pip install -r backend/requirements-dev.txt
+(cd frontend && npm ci)
 ollama pull qwen3.5:4b
 ```
 
-Ollama should be available at `http://localhost:11434`. Speech transcription uses the Whisper `base` model by default; faster-whisper may download its model files the first time it runs.
+On macOS, `brew install ffmpeg` installs FFmpeg. The Whisper model (about 480 MB) downloads the first time you transcribe a video. The Ollama model takes about 4 GB.
 
-## Run locally
+## Run
 
-From the repository root, start the backend:
+Start Ollama, then:
 
 ```bash
-source .venv/bin/activate
-python -m uvicorn backend.app.main:app --reload --host 127.0.0.1 --port 8006
+./start.sh
 ```
 
-In another terminal, install frontend dependencies and start Vite:
+Open [http://127.0.0.1:5173](http://127.0.0.1:5173). Logs are written to `logs/`. To stop both servers:
+
+```bash
+./stop.sh
+```
+
+<details>
+<summary>Run each server in its own terminal</summary>
+
+Backend, from the repository root:
+
+```bash
+venv/bin/uvicorn backend.app.main:app --reload --host 127.0.0.1 --port 8000
+```
+
+Frontend:
 
 ```bash
 cd frontend
-npm ci
 npm run dev
 ```
 
-Open [http://127.0.0.1:5173](http://127.0.0.1:5173). The Vite development server proxies `/api` requests to the backend at `http://127.0.0.1:8006`.
+Stop each with Ctrl+C. Ctrl+Z only pauses a server and leaves its port in use, which makes `./start.sh` report "Ports already in use".
 
-The interactive API reference is available at [http://127.0.0.1:8006/docs](http://127.0.0.1:8006/docs), and the backend health endpoint is [http://127.0.0.1:8006/health](http://127.0.0.1:8006/health).
+</details>
 
-## Typical workflow
+## Make your first Shorts
 
-1. Upload a video using `POST /api/videos/upload`. The API requires a source name and confirmation that you have permission for commercial reuse.
-2. Detect its scenes with `POST /api/videos/{video_id}/detect-scenes`.
-3. Generate scene thumbnails with `POST /api/videos/{video_id}/generate-thumbnails`.
-4. Start transcription with `POST /api/videos/{video_id}/transcribe`.
-5. Match transcript segments to scenes with `POST /api/videos/{video_id}/match-transcript`.
-6. Start background AI analysis with `POST /api/videos/{video_id}/analysis/start`, then check progress with `GET /api/videos/{video_id}/analysis/job`.
+1. Open **Import**, paste a video link, name it, and confirm you have the rights to use it.
+2. Choose **Import and process video**, and keep the servers running until it finishes.
+3. Open **Library** and select the video. Its Shorts are listed best first.
+4. Play a Short, edit its title and hashtags, and download it.
 
-The frontend currently loads **video ID 2**. If your local database uses a different ID, change `VIDEO_ID` in `frontend/src/App.tsx`.
+If processing stops partway, open the video in **Library** and choose **Resume and make Shorts**.
 
-## Local data and privacy
+Local files can be uploaded through the API with `POST /api/videos/upload`. With the backend running, see the [API reference](http://127.0.0.1:8000/docs).
 
-Processing is designed to run locally. Uploaded videos and generated thumbnails are stored under `media/`; the SQLite database is stored at `backend/data/satisfyingai.db`. Whisper model files are managed by faster-whisper, and Ollama manages its own model files.
+## Configuration
 
-These local data directories, model weights, virtual environments, and build outputs are excluded by `.gitignore`. They are not included when you push the project to GitHub. Keep backups of any local videos and database records you want to preserve.
+Set these as environment variables before starting the backend. `.env` files are not loaded automatically. All settings are in [`backend/app/core/config.py`](backend/app/core/config.py).
 
-## Development status
+| Variable | Default | Purpose |
+|---|---|---|
+| `PIPELINE_MAX_SHORTS` | `5` | Most Shorts made and shown per video |
+| `PIPELINE_MIN_VIRAL_SCORE` | `60` | Ranking score a moment needs to pass |
+| `PIPELINE_EVALUATION_LIMIT` | `10` | Moments the AI scores per video |
+| `PIPELINE_VISION_FRAMES_PER_CANDIDATE` | `4` | Most frames checked per moment |
+| `WHISPER_MODEL` | `small` | Speech model (`tiny`, `base` or `small`) |
+| `OLLAMA_MODEL` | `qwen3.5:4b` | Vision and scoring model |
+| `OLLAMA_KEEP_ALIVE` | `1m` | How long the model stays in memory when idle |
 
-The latest progress snapshot provided for video ID 2 was **21 of 617 scenes analyzed**, with 596 remaining and no failures reported. Background analysis processes five scenes per batch by default and stores successful results as they complete, allowing work to resume after interruption.
+## Data and privacy
 
-### Roadmap
+Videos and clips are stored in `media/`, and the database in `backend/data/`. Both are excluded from Git. Importing from a link uses the internet; transcription, analysis and rendering run locally.
 
-1. Complete and improve scene, transcript, and story understanding.
-2. Find and rank promising short-form moments, with suggested timestamps and explanations.
-3. Create vertical 9:16 clips with subtitles, previews, editing controls, and 1080 × 1920 exports.
-4. Add original narration, graphics, animation, transitions, and sound design.
-5. Build a creator dashboard for the video library, processing history, recommendations, editing, exports, and rights tracking.
+## Known limitations
 
-## Frontend checks
+- **Transcript quality limits the picks.** Noisy or overlapping speech is still sometimes misheard, and the AI then scores those moments low.
+- **Emotion detection is basic.** Humor is scored by the AI from text and still frames. Other emotions are matched by keyword in the shortlist. Tone of voice and laughter are not analyzed.
+- **Scores are not validated** against real audience data.
+- **No subtitles or clip trimming** yet.
+- **One local user.** There are no accounts, and jobs run inside the web server.
 
-Run these commands from `frontend/`:
+## Roadmap
+
+1. **Better understanding:** more accurate transcripts, and a hand-labeled set of clips to measure whether changes improve the picks.
+2. **Emotion-aware discovery:** find funny, heartwarming, surprising, tense and inspiring moments from speech, tone of voice, laughter and facial reactions, and let creators filter by feeling.
+3. **Creator tools:** subtitles, trimming, narration and direct publishing to YouTube.
+4. **Learning from results:** use a creator's own retention and view data to improve ranking.
+5. **Hosted service:** accounts, PostgreSQL, object storage, a job queue with separate GPU workers, monitoring, and rights and abuse controls.
+
+## Project structure
+
+```text
+backend/app/
+  api/                 HTTP routes
+  core/                settings, database, logging
+  integrations/        Ollama client
+  models/, schemas/    database tables and API types
+  services/            video, scene, scoring and clip logic
+    pipeline/          the 12 processing stages and their runner
+backend/tests/
+frontend/src/
+  api/                 backend requests
+  hooks/               library, pipeline and page state
+  pages/, components/  Home, Import and Scenes
+  library/             Library, Shorts feed and player
+```
+
+## Development
 
 ```bash
-npm run lint
-npm run build
+venv/bin/ruff check backend
+venv/bin/pytest
+(cd frontend && npm run lint && npm run build)
 ```
+
+Backend tests use a temporary database and stand-ins for the AI and video tools, so they don't need Ollama.

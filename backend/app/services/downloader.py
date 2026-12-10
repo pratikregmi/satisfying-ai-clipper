@@ -1,6 +1,7 @@
 import ipaddress
 import mimetypes
 import os
+import re
 import socket
 import subprocess
 import sys
@@ -129,6 +130,20 @@ def _validate_youtube_url(url: str) -> str:
     return url.strip()
 
 
+def youtube_error_message(stderr: str | None) -> str:
+    """yt-dlp's own reason for a failed download, without the command line."""
+    errors = [
+        line.removeprefix("ERROR:").strip()
+        for line in (stderr or "").splitlines()
+        if line.startswith("ERROR:")
+    ]
+    if not errors:
+        return "YouTube download failed. Check the link and try again."
+    # "[youtube] abc123: Video unavailable" -> "Video unavailable"
+    reason = re.sub(r"^\[[^\]]+\]\s*[\w-]+:\s*", "", errors[-1])
+    return f"YouTube download failed: {reason[:300]}"
+
+
 def _download_youtube_video(
     url: str,
     destination_dir: Path,
@@ -171,13 +186,18 @@ def _download_youtube_video(
             url,
         ]
 
-        completed = subprocess.run(
-            command,
-            capture_output=True,
-            text=True,
-            timeout=7200,
-            check=True,
-        )
+        try:
+            completed = subprocess.run(
+                command,
+                capture_output=True,
+                text=True,
+                timeout=7200,
+                check=True,
+            )
+        except subprocess.CalledProcessError as error:
+            raise ValueError(youtube_error_message(error.stderr)) from error
+        except subprocess.TimeoutExpired as error:
+            raise ValueError("The YouTube download took over 2 hours and was stopped.") from error
 
         printed_paths = [
             line.strip()
